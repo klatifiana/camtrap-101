@@ -1,0 +1,6 @@
+StationID,CamID,Longitude,Latitude,Elevation_m,Habitat,Setup_date,Retrieval_date,Problem1_from,Problem1_to
+ST001,179,110.4215,-7.5905,940,Pine plantation,2026-03-02,2026-05-01,,
+ST002,265,110.431,-7.5852,1010,Secondary forest,2026-03-02,2026-05-01,,
+ST003,341,110.4402,-7.5798,1120,Mixed forest,2026-03-03,2026-05-02,2026-04-10,2026-04-20
+ST004,438,110.4478,-7.5921,980,Shrubland,2026-03-05,2026-05-04,,
+ST005,526,110.4365,-7.5986,900,Agroforestry edge,2026-03-03,2026-05-02,,
