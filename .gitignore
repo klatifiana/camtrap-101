@@ -6,3 +6,5 @@
 .DS_Store
 
 /1_raw/*
+/2_renamed/*
+/3_sorted/*
