@@ -1,0 +1,559 @@
+---
+title: "Manajemen Data dan Analisis Kamera Jebak dengan camtrapR"
+subtitle: "Kurnia Latifiana"
+author: "k.latifiana@gmail.com"
+output:
+  xaringan::moon_reader:
+    css: [default, camtrap.css]
+    seal: true
+    self_contained: true
+    nature:
+      ratio: "16:9"
+      highlightStyle: github
+      highlightLines: true
+      countIncrementalSlides: false
+---
+
+```{r setup, include=FALSE}
+# Render PDF:  pagedown::chrome_print("camtrap_101_id.html")
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(knitr)
+tbl <- function(path) kable(read.csv(path, check.names = FALSE), format = "html")
+```
+
+## Mengapa kamera jebak penting?
+
+.cards[
+.card[
+### Tidak mengganggu
+Satwa tidak perlu ditangkap atau didekati. Cocok untuk satwa pemalu dan dilindungi.
+]
+.card[
+### Siang dan malam
+Merekam 24 jam, termasuk satwa nokturnal seperti kucing hutan dan musang.
+]
+.card[
+### Hemat tenaga
+Berjaga berbulan-bulan dengan sedikit kunjungan, juga di lokasi terpencil.
+]
+.card[
+### Bukti tercatat
+Setiap foto punya tanggal, jam dan lokasi, dan bisa diperiksa ulang.
+]
+]
+
+.callout[Satu kamera = pengamat yang berjaga siang dan malam, berbulan-bulan, tanpa mengganggu satwa.]
+
+---
+
+## Kamera jebak bisa dipakai untuk apa?
+
+.cards.three[
+.card[### Inventarisasi
+Daftar spesies, termasuk yang langka dan pemalu]
+.card[### Sebaran
+Di mana spesies ditemukan dan perubahannya]
+.card[### Kelimpahan
+RAI, atau kepadatan untuk satwa bercorak]
+.card[### Pola aktivitas
+Kapan satwa aktif dan tumpang tindihnya]
+.card[### Ancaman
+Pemburu, ternak, penebangan: data untuk patroli]
+.card[### Evaluasi
+Tren populasi dan dampak pengelolaan]
+]
+
+.callout[**Yang dipraktikkan hari ini:** inventarisasi dan peta sebaran (skrip 2), RAI dan pola aktivitas (skrip 3).]
+
+---
+
+## Tantangan: dari ribuan foto ke data
+
+.pull-left[
+![](slides_media/image14.jpeg)
+.note[36 dari 1.744 foto dataset dummy: 5 kamera, sekitar 2 bulan]
+]
+
+.pull-right[
+- Ribuan foto per survei; 100 kamera bisa menghasilkan puluhan ribu
+- Tidak terekam belum tentu tidak ada
+- Penempatan kamera menentukan analisis yang sah
+- Jam salah, file tertimpa atau salah identifikasi membuat hasil keliru
+
+.callout[Data harus rapi sebelum dianalisis.]
+]
+
+---
+
+## Gambaran alur kerja
+
+.flow[
+.step[.num[1] **Persiapan** Instal R, camtrapR dan ExifTool]
+.step[.num[2] **Organisasi data** Folder stasiun/kamera dan tabel stasiun]
+.step[.num[3] **Ganti nama** Beri setiap gambar nama unik]
+.step[.num[4] **Cek waktu** Periksa dan koreksi jam kamera]
+.step[.num[5] **Identifikasi** Pilah ke folder spesies dan jumlah individu]
+.step[.num[6] **Analisis** Tabel rekaman, ringkasan, peta, aktivitas]
+]
+
+.callout.warn[**Aturan penting:** jangan pernah mengubah gambar di `1_raw`. Setiap langkah bekerja pada salinan.]
+
+---
+
+class: inverse, center, middle
+
+# Bagian 1 · Persiapan
+
+Perangkat lunak, paket R dan dataset dummy
+
+---
+
+## Yang perlu disiapkan
+
+.cards[
+.card[### R dan RStudio
+Versi R 4.3 atau lebih baru]
+.card[### Paket R
+camtrapR, activity, overlap, tidyverse, sf, ggspatial, leaflet]
+.card[### ExifTool
+Membaca tanggal dan jam di dalam foto]
+.card[### Dataset
+Simpan di path pendek, misalnya `D:/` atau Documents]
+]
+
+```r
+install.packages(c("camtrapR", "activity", "overlap", "tidyverse",
+                   "sf", "ggspatial", "leaflet", "prettymapr"))
+```
+
+---
+
+## Instal ExifTool
+
+.pull-left[
+### Windows
+- Unduh zip dari exiftool.org
+- Ganti nama `exiftool(-k).exe` → `exiftool.exe`
+- Pindahkan bersama `exiftool_files` ke `C:/exiftool`
+
+```r
+exiftoolPath(exiftoolDir = "C:/exiftool")
+```
+]
+
+.pull-right[
+### Mac
+- Unduh paket `.pkg` dari exiftool.org
+- Jalankan installer
+- Jika diblokir: Privacy & Security › Open Anyway
+- Mulai ulang RStudio
+
+```r
+Sys.which("exiftool")   # harus muncul path
+```
+]
+
+---
+
+## Mengenal dataset
+
+.stats[
+.stat[**5** stasiun]
+.stat[**1.744** gambar]
+.stat[**8** kategori]
+.stat[**~60** hari per stasiun]
+]
+
+.small[
+```{r}
+st <- read.csv("../station_table.csv")
+kable(st[, c("StationID", "CamID", "Longitude", "Latitude", "Elevation_m", "Habitat")],
+      format = "html", col.names = c("Stasiun", "Kamera", "Bujur", "Lintang", "Elevasi (m)", "Habitat"))
+```
+]
+
+.note[Data fiktif di lereng Merapi, Sleman (WGS84). Spesies: kucing hutan, musang luwak, monyet ekor panjang, kijang, babi hutan, garangan jawa, ditambah manusia dan gambar kosong.]
+
+---
+
+class: inverse, center, middle
+
+# Bagian 2 · Mengatur gambar
+
+Skrip 1: folder, tabel stasiun, ganti nama, jam kamera dan spesies
+
+---
+
+## Tiga folder untuk tiga tahap
+
+.col3[
+.card[
+### 1_raw
+```
+ST001/
+  179/
+    check01/
+      100EK113/
+        IMAG0001.JPG
+    check02/
+      100EK113/
+        IMAG0001.JPG
+```
+Salinan persis kartu SD. **Jangan diubah.**
+]
+.card[
+### 2_renamed
+```
+ST001/
+  179/
+    ST001_179_check01_
+      100EK113_IMAG0001.JPG
+    ST001_179_check02_
+      100EK113_IMAG0001.JPG
+```
+Nama unik, semua pengecekan digabung.
+]
+.card[
+### 3_sorted
+```
+ST001/
+  179/
+    Leopard_cat/
+      01/
+      02/
+    Long-tailed_macaque/
+      03/
+    Empty/
+      00/
+```
+Folder spesies, lalu jumlah individu.
+]
+]
+
+---
+
+## Langkah 1 · Salin kartu SD per pengecekan
+
+- Satu folder per pengecekan: `1_raw/ST001/179/check01/`
+- Nama folder pengecekan seragam: `check01`, `check02` …
+- Jangan simpan file lain (catatan, Excel) di folder gambar
+
+```r
+length(grids)                   # jumlah stasiun
+table(cams$StationID)           # kamera per stasiun
+setdiff(grids, cams$StationID)  # harus kosong
+```
+
+.callout.warn[**Mengapa dipisah?** Bushnell mengulang nomor file setiap kartu diformat. Jika digabung, `IMAG0001.JPG` dari check02 menimpa check01.]
+
+---
+
+## Langkah 2 · Tabel stasiun
+
+.pull-left[
+| Kolom | Contoh |
+|---|---|
+| StationID / CamID | ST001 / 179 |
+| Longitude / Latitude | 110.4215 / -7.5905 |
+| Setup_date | 2026-03-02 |
+| Retrieval_date | 2026-05-01 |
+| Problem1_from / _to | 2026-04-10 / 2026-04-20 |
+| Elevation_m / Habitat | 940 / Pine plantation |
+]
+
+.pull-right[
+- Tanggal selalu `YYYY-MM-DD`
+- Satu baris per kamera
+- `StationID` dan `CamID` sama persis dengan nama folder
+- Catat setiap periode kamera rusak
+]
+
+```r
+stations <- read.csv("station_table.csv", colClasses = "character")
+stopifnot(!any(duplicated(paste(stations$StationID, stations$CamID))))
+```
+
+---
+
+## Langkah 3 · Ganti nama gambar
+
+**Sebelum:** `1_raw/ST001/179/check02/100EK113/IMAG0001.JPG`
+
+**Sesudah:** `2_renamed/ST001/179/ST001_179_check02_100EK113_IMAG0001.JPG`
+
+```r
+rename_log <- rename_media("1_raw", "2_renamed",
+                           c("jpg", "jpeg", "mov", "mp4"))
+table(rename_log$copied)     # semua TRUE?
+table(rename_log$StationID)  # jumlah file per stasiun
+```
+
+- `rename_media()` bekerja untuk foto maupun video
+- Nama asli tercatat di `output/rename_log.csv`
+
+---
+
+## Langkah 4 · Apakah jam kamera benar?
+
+.pull-left[
+![](slides_media/image23.jpeg)
+.note[Foto pemasangan ST004: jam ponsel 5 Maret 10:22, banner kamera 4 Maret 22:22 → mundur 12 jam]
+]
+
+.pull-right[
+```r
+ts <- data.frame(StationID = "ST004",
+  CamID = "438",
+  timeshift = "0000:00:00 12:00:00",
+  sign = "+")
+timeShiftImages(inDir = "2_renamed",
+  timeShiftTable = ts,
+  stationCol = "StationID",
+  cameraCol = "CamID",
+  hasCameraFolders = TRUE,
+  timeShiftColumn = "timeshift",
+  timeShiftSignColumn = "sign")
+```
+]
+
+---
+
+## Langkah 5 · Identifikasi spesies ke folder
+
+1. Salin `2_renamed` ke `3_sorted`, jalankan `createSpeciesFolders()`
+2. Pindahkan setiap gambar ke folder spesies (semua foto burst sekaligus)
+3. Lalu ke folder jumlah individu: `01`, `02`, `03` … (Empty → `00`)
+4. Ragu? Masukkan ke `Unknown`, tanyakan ke ahli
+5. Orang kedua memeriksa 5% sampel (`output/qc_check_sheet.csv`)
+
+.callout.warn[Ejaan peka huruf besar-kecil: `Leopard_cat` dan `leopard_cat` dianggap dua spesies.]
+
+---
+
+class: inverse, center, middle
+
+# Bagian 3 · Dari gambar ke data
+
+Skrip 1, langkah 6: tabel rekaman, kejadian independen dan cek hasil
+
+---
+
+## Langkah 6 · Kejadian independen
+
+.pull-left[
+.stats[
+.stat[**624** gambar monyet]
+.stat[**107** kejadian]
+]
+- Kejadian baru = lewat **30 menit** sejak rekaman independen terakhir (spesies dan stasiun sama)
+- `n_indv` = jumlah individu terbanyak dalam satu kejadian
+- Analisis memakai kejadian, bukan gambar mentah
+]
+
+.pull-right[
+```r
+rec <- filterRecordTable(rec_all,
+  minDeltaTime = 30,
+  deltaTimeComparedTo =
+    "lastIndependentRecord",
+  stationCol = "Station",
+  cameraCol = "Camera",
+  timeZone = "Asia/Jakarta",
+  eventSummaryColumn = "n_indv",
+  eventSummaryFunction = "max")
+```
+]
+
+---
+
+## Cek hasil
+
+.pull-left[
+```{r}
+tbl("../output/summary_per_spesies.csv")
+```
+]
+
+.pull-right[
+**Angka berbeda?**
+
+- Ejaan folder spesies
+- Jam ST004 sudah dikoreksi?
+- `minDeltaTime = 30`?
+- Semua file di folder jumlah (`01`, `02` …)?
+- Empty dan Unknown dikecualikan, Human tetap dihitung
+]
+
+---
+
+class: inverse, center, middle
+
+# Bagian 4 · Analisis
+
+Skrip 2 dan 3: ringkasan spesies, peta, upaya kamera dan pola aktivitas
+
+---
+
+## Skrip 2 · Peringkat memakai kejadian, bukan foto
+
+.fig-h360[
+![](../output/descriptive_plots/q2_event_n_photo_per_spesies.png)
+]
+
+Satwa berkelompok memicu kamera berulang kali. Monyet: 624 foto, 107 kejadian, 552 individu.
+
+---
+
+## Skrip 2 · Di mana spesies ditemukan?
+
+.pull-left.fig-h420[
+![](../output/descriptive_plots/q5_map_satellite_Barking_deer.png)
+]
+
+.pull-right[
+```r
+spX <- "Barking_deer"   # UBAH
+loc_X <- rec |>
+  filter(Species == spX) |>
+  group_by(Station) |>
+  summarise(n_event = n(),
+            n_indv  = sum(n_indv))
+```
+
+- Peta PNG dan HTML di `output/descriptive_plots/`
+- Jumlah kejadian belum dikoreksi lama kamera aktif
+]
+
+---
+
+## Skrip 3 · Upaya kamera dan RAI
+
+.pull-left[
+```{r}
+tbl("../output/rai_per_spesies.csv")
+```
+]
+
+.pull-right[
+.callout[**RAI = kejadian ÷ hari-kamera × 100**]
+
+- Untuk membandingkan stasiun, **bukan** estimasi populasi
+- ST003 mati 10–20 April, tidak dihitung sebagai upaya
+
+```r
+camop <- cameraOperation(CTtable = stations,
+  stationCol = "StationID",
+  setupCol = "Setup_date",
+  retrievalCol = "Retrieval_date",
+  hasProblems = TRUE, dateFormat = "ymd")
+```
+]
+
+---
+
+## Skrip 3 · Pola aktivitas
+
+.pull-left[
+![](../output/activity_plots/activity_Leopard_cat.png)
+]
+
+.pull-right[
+![](../output/activity_plots/overlap_Leopard_cat_vs_Common_palm_civet.png)
+]
+
+Kucing hutan dan musang sama-sama nokturnal; monyet aktif siang hari dengan puncak pagi dan sore.
+
+---
+
+## Tumpang tindih dan tingkat aktivitas
+
+.pull-left[
+- **Δ (0–1)**: mendekati 1 = jam aktif mirip
+- **Dhat4** jika kedua spesies > 75 rekaman, selain itu **Dhat1**
+- **Tingkat aktivitas**: proporsi hari satwa aktif, dibutuhkan untuk REM
+]
+
+.pull-right[
+```r
+overlapEst(A, B)   # Dhat1, Dhat4, Dhat5
+act <- fitact(A, sample = "data",
+              reps = 999)
+act@act            # proporsi hari aktif
+```
+]
+
+.callout[Targetkan sekitar 100 rekaman independen per spesies. Di bawah 20–30, laporkan sebagai sangat tidak pasti.]
+
+---
+
+## Mengatasi kesalahan umum
+
+| Gejala | Kemungkinan penyebab | Solusi |
+|---|---|---|
+| ExifTool tidak ditemukan | Belum terinstal / path belum diatur | `exiftoolPath()`; `Sys.which("exiftool")` |
+| Spesies muncul dua kali | Ejaan folder berbeda | Samakan nama folder |
+| Rekaman sebelum pemasangan | Jam kamera salah | `timeShiftImages()` pada `2_renamed` |
+| Gambar lebih sedikit dari kartu | File tertimpa saat digabung | Folder per pengecekan + `rename_media()` |
+| Error tanggal di `cameraOperation` | Tanggal bukan `YYYY-MM-DD` | Perbaiki CSV; `dateFormat = "ymd"` |
+| Nokturnal tampak diurnal | Zona waktu / AM-PM salah | Bandingkan banner dengan foto pemasangan |
+| Langkah 6a berhenti | File belum di folder jumlah | Pindahkan file; cek langkah 5d |
+
+---
+
+## Metode populasi mana yang cocok?
+
+.pull-left[
+.card[
+### Individu dapat dikenali
+Pola tutul, belang atau luka
+
+- Spatial capture–recapture (SCR)
+- `recordTableIndividual()`, paket secr
+- Perlu kamera berpasangan
+]
+]
+
+.pull-right[
+.card[
+### Individu tidak dapat dikenali
+Ungulata, monyet, musang, hewan pengerat
+
+- Random Encounter Model
+- Distance sampling kamera jebak
+- Royle–Nichols: `occuRN()`
+- Okupansi
+]
+]
+
+---
+
+## Daftar Pustaka
+
+.refs[
+.pull-left[
+- Burton dkk. (2015) *J. Appl. Ecol.* 52: 675–685
+- Harris dkk. (2010) *Bull. Ecol. Soc. Am.* 91: 352–360
+- Meek dkk. (2014) *Biodivers. Conserv.* 23: 2321–2343
+- Niedballa dkk. (2016) camtrapR. *Methods Ecol. Evol.* 7: 1457–1462
+- O'Connell, Nichols & Karanth (2011) *Camera Traps in Animal Ecology*. Springer
+- Rovero & Zimmermann (2016) *Camera Trapping for Wildlife Research*. Pelagic
+- Sanderson & Harris (2013) *J. Indones. Nat. Hist.* 1(1)
+- Steenweg dkk. (2017) *Front. Ecol. Environ.* 15: 26–34
+- Wearn & Glover-Kapfer (2019) *R. Soc. Open Sci.* 6: 181748
+- Harvey, P. ExifTool. exiftool.org
+]
+.pull-right[
+- Karanth & Nichols (1998) *Ecology* 79: 2852–2862
+- Lashley dkk. (2018) *Sci. Rep.* 8: 4173
+- MacKenzie dkk. (2002) *Ecology* 83: 2248–2255
+- O'Brien, Kinnaird & Wibisono (2003) *Anim. Conserv.* 6: 131–139
+- Ridout & Linkie (2009) *JABES* 14: 322–337
+- Rowcliffe dkk. (2008) *J. Appl. Ecol.* 45: 1228–1236
+- Rowcliffe dkk. (2014) *Methods Ecol. Evol.* 5: 1170–1179
+- Royle & Nichols (2003) *Ecology* 84: 777–790
+- Royle dkk. (2014) *Spatial Capture-Recapture*. Academic Press
+- Sollmann dkk. (2013) *Biol. Conserv.* 159: 405–412
+]
+]
+
+.note[Data dummy dan koordinat stasiun bersifat fiktif, dibuat untuk latihan.]
